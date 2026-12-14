@@ -313,6 +313,39 @@ public class AppSettings
         WinMaximized = other.WinMaximized;
     }
 
+    /// <summary>
+    /// 設定画面の編集結果を反映する。編集開始時点(baseline)から変わった項目だけを取り込むため、
+    /// 画面を開いている間に起きた変更(ホットキーでのミュート切替、ウィンドウ配置の保存、
+    /// ズーム同期など)を古い値で上書きしない。インポートで変わった項目も同じ経路で反映される。
+    /// </summary>
+    public void ApplyChangedFrom(AppSettings baseline, AppSettings edited)
+    {
+        if (edited.StartWithWindows != baseline.StartWithWindows) StartWithWindows = edited.StartWithWindows;
+        if (edited.MinimizeToTray != baseline.MinimizeToTray) MinimizeToTray = edited.MinimizeToTray;
+        if (edited.UnreadBadge != baseline.UnreadBadge) UnreadBadge = edited.UnreadBadge;
+        if (edited.AutoReload != baseline.AutoReload) AutoReload = edited.AutoReload;
+        if (edited.CountUnreadChannels != baseline.CountUnreadChannels) CountUnreadChannels = edited.CountUnreadChannels;
+        if (edited.StartMinimized != baseline.StartMinimized) StartMinimized = edited.StartMinimized;
+        if (edited.AutoUpdateCheck != baseline.AutoUpdateCheck) AutoUpdateCheck = edited.AutoUpdateCheck;
+        if (edited.NotifyEnabled != baseline.NotifyEnabled) NotifyEnabled = edited.NotifyEnabled;
+        if (edited.SkipViewedAccount != baseline.SkipViewedAccount) SkipViewedAccount = edited.SkipViewedAccount;
+        if (edited.NotifyHiddenOnly != baseline.NotifyHiddenOnly) NotifyHiddenOnly = edited.NotifyHiddenOnly;
+        if (edited.HideDownloadButton != baseline.HideDownloadButton) HideDownloadButton = edited.HideDownloadButton;
+        if (edited.Mute1 != baseline.Mute1) Mute1 = edited.Mute1;
+        if (edited.Mute2 != baseline.Mute2) Mute2 = edited.Mute2;
+        if (edited.Acc1Name != baseline.Acc1Name) Acc1Name = edited.Acc1Name;
+        if (edited.Acc2Name != baseline.Acc2Name) Acc2Name = edited.Acc2Name;
+        if (edited.NamesMigrated != baseline.NamesMigrated) NamesMigrated = edited.NamesMigrated;
+        if (edited.SettingsVersion != baseline.SettingsVersion) SettingsVersion = edited.SettingsVersion;
+        if (edited.Zoom1 != baseline.Zoom1) Zoom1 = edited.Zoom1;
+        if (edited.Zoom2 != baseline.Zoom2) Zoom2 = edited.Zoom2;
+        if (edited.WinLeft != baseline.WinLeft) WinLeft = edited.WinLeft;
+        if (edited.WinTop != baseline.WinTop) WinTop = edited.WinTop;
+        if (edited.WinWidth != baseline.WinWidth) WinWidth = edited.WinWidth;
+        if (edited.WinHeight != baseline.WinHeight) WinHeight = edited.WinHeight;
+        if (edited.WinMaximized != baseline.WinMaximized) WinMaximized = edited.WinMaximized;
+    }
+
     public static double ClampZoom(double v) =>
         double.IsNaN(v) || double.IsInfinity(v) ? 1.0
         : v < 0.5 ? 0.5

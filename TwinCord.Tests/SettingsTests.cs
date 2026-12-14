@@ -258,4 +258,41 @@ public class SettingsTests
 
         Assert.Equal(JsonSerializer.Serialize(source), JsonSerializer.Serialize(target));
     }
+
+    [Fact]
+    public void ApplyChangedFrom_KeepsConcurrentChangesAndAppliesEdits()
+    {
+        var baseline = new AppSettings { Mute1 = false, WinWidth = 800, Zoom1 = 1.0 };
+        var current = baseline.Clone();
+        // 設定画面を開いている間に、ホットキーと配置保存で現在値が変わった状態
+        current.Mute1 = true;
+        current.WinWidth = 1000;
+        var edited = baseline.Clone();
+        edited.Zoom1 = 1.5;
+        edited.NotifyEnabled = false;
+
+        current.ApplyChangedFrom(baseline, edited);
+
+        // 編集していない項目は現在の値を保ち、編集した項目だけ反映される
+        Assert.True(current.Mute1);
+        Assert.Equal(1000, current.WinWidth);
+        Assert.Equal(1.5, current.Zoom1);
+        Assert.False(current.NotifyEnabled);
+    }
+
+    [Fact]
+    public void ApplyChangedFrom_AppliesImportedValues()
+    {
+        var baseline = new AppSettings();
+        var current = baseline.Clone();
+        var edited = baseline.Clone();
+        // インポート(CopyFrom)で丸ごと変わった場合は、その内容が反映される
+        edited.CopyFrom(new AppSettings { Acc1Name = "Alice", Mute2 = true, WinLeft = 42 });
+
+        current.ApplyChangedFrom(baseline, edited);
+
+        Assert.Equal("Alice", current.Acc1Name);
+        Assert.True(current.Mute2);
+        Assert.Equal(42, current.WinLeft);
+    }
 }

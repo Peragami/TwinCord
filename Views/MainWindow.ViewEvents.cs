@@ -14,6 +14,9 @@ public partial class MainWindow : Window
     private readonly int[] _processReloadCount = new int[3];
     private readonly DateTime[] _processReloadAt = new DateTime[3];
     private readonly bool[] _reloadFailureShown = new bool[3];
+    // 通信失敗時の再試行(1/2のみ使用)。回線が戻るまで間隔を空けて繰り返す。
+    private readonly int[] _navRetryCount = new int[3];
+    private readonly bool[] _navRetryPending = new bool[3];
     private int _browserProcessFailureShown;
 
     /// <summary>両アカウント共通の初期化(設定・スクリプト登録・イベント購読・初期表示)。</summary>
@@ -71,6 +74,7 @@ public partial class MainWindow : Window
                 {
                     _processReloadCount[n] = 0;
                     _reloadFailureShown[n] = false;
+                    _navRetryCount[n] = 0;
                     // レンダラ異常後の再読み込みなど、表示できた時点で死活劣化を解除する
                     _diag.ReportOk(Feature.Page, n);
                     OnViewContentLoaded(n, view);
@@ -81,6 +85,14 @@ public partial class MainWindow : Window
                 {
                     // 初回読み込みに失敗したら、2枚目を待たせ続けない(オフライン起動対策)
                     if (n == 1) FirstViewLoadFailed();
+                    // 通信系の失敗は、回線が戻ったときに自動で復帰できるよう再試行する
+                    // (エラー画面のままでは死活監視も「応答あり」と判定してしまうため)
+                    string source;
+                    try { source = view.CoreWebView2?.Source ?? ""; }
+                    catch { source = ""; }
+                    if (ShouldRetryNavigation(e.WebErrorStatus)
+                        && (Discord.IsDiscordUri(source) || source.Length == 0 || source == "about:blank"))
+                        ScheduleNavigationRetry(n, view);
                 }
                 if (logged) return;
                 logged = true;
@@ -235,6 +247,54 @@ public partial class MainWindow : Window
 
         try { view.CoreWebView2?.Reload(); }
         catch (Exception ex) { Log.Write($"プロセス異常後の再読み込み失敗(acc{acc}): {ex.Message}"); }
+    }
+
+    /// <summary>
+    /// 再試行してよい読み込み失敗か。通信系だけを対象にし、外部遷移のブロックや
+    /// ユーザー操作による中断(OperationCanceled)では再試行しない。
+    /// </summary>
+    internal static bool ShouldRetryNavigation(CoreWebView2WebErrorStatus status) => status is
+        CoreWebView2WebErrorStatus.ServerUnreachable
+        or CoreWebView2WebErrorStatus.Timeout
+        or CoreWebView2WebErrorStatus.ConnectionAborted
+        or CoreWebView2WebErrorStatus.ConnectionReset
+        or CoreWebView2WebErrorStatus.Disconnected
+        or CoreWebView2WebErrorStatus.CannotConnect
+        or CoreWebView2WebErrorStatus.HostNameNotResolved;
+
+    /// <summary>再試行までの待ち時間。5秒から倍々に伸ばし、最大60秒で頭打ちにする。</summary>
+    internal static TimeSpan NavigationRetryDelay(int attempt)
+    {
+        var seconds = attempt <= 1 ? 5 : Math.Min(60, 5 * (1 << Math.Min(attempt - 1, 4)));
+        return TimeSpan.FromSeconds(seconds);
+    }
+
+    /// <summary>通信失敗したページを、間隔を空けて読み直す(成功するまで繰り返す)。</summary>
+    private async void ScheduleNavigationRetry(int n, WpfWebView2 view)
+    {
+        if (_navRetryPending[n] || _exiting || _closing) return;
+        _navRetryPending[n] = true;
+        try
+        {
+            _navRetryCount[n]++;
+            var delay = NavigationRetryDelay(_navRetryCount[n]);
+            Log.Write($"読み込み失敗(acc{n}): {delay.TotalSeconds:0}秒後に再試行({_navRetryCount[n]}回目)");
+            await Task.Delay(delay);
+            if (_exiting || _closing) return;
+            var core = view.CoreWebView2;
+            if (core is null) return;
+            // 開いていた場所を保つため、Discord内なら再読み込み、外れていたらホームへ
+            if (Discord.IsDiscordUri(core.Source)) core.Reload();
+            else core.Navigate(Discord.HomeUrl);
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"読み込み再試行に失敗(acc{n}): {ex.Message}");
+        }
+        finally
+        {
+            _navRetryPending[n] = false;
+        }
     }
 
     /// <summary>外部ブラウザで開いてよいURLか。任意のプロトコルハンドラ起動を防ぐ。</summary>

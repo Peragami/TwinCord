@@ -54,6 +54,19 @@ public class PageScriptsTests
         return selector!;
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Probe_DoesNotDoubleCountNestedBadgeElements(bool includeUnread)
+    {
+        // 親要素(aria-label)と中のバッジの両方に当たる場合は内側だけを数える
+        var script = PageScripts.Probe(includeUnread);
+        Assert.Contains("badgeEls", script);
+        Assert.Contains("c.el.contains(o.el)", script);
+        if (includeUnread)
+            Assert.Contains("el.contains(o)", script);
+    }
+
     [Fact]
     public void HideDownload_DefinesToggleableApplier()
     {

@@ -294,8 +294,10 @@ public static class PageScripts
     private static readonly string _probeWithUnread = BuildProbe(includeUnread: true);
 
     // 未読チャンネル数の走査(Probeへ埋め込む)
+    // 行全体(aria-label)と中の印(unreadPill)の両方に当たる場合は、内側だけを数える
     private const string UnreadScan = """
         const seenU = new Set();
+        const unreadEls = [];
         const us = ['[class*=unreadBar]', '[class*=unreadPill]', '[aria-label*=未読]',
                     '[aria-label*=unread]', '[aria-label*=Unread]'];
         for (const s of us) {
@@ -303,10 +305,13 @@ public static class PageScripts
             document.querySelectorAll(s).forEach(function (el) {
               if (seenU.has(el)) return;
               seenU.add(el);
-              unread++;
+              unreadEls.push(el);
             });
           } catch (_) { }
         }
+        unread = unreadEls.filter(function (el) {
+          return !unreadEls.some(function (o) { return o !== el && el.contains(o); });
+        }).length;
         """;
 
     private static string BuildProbe(bool includeUnread)
@@ -321,6 +326,7 @@ public static class PageScripts
               try {
                 let badge = 0;
                 const seen = new Set();
+                const badgeEls = [];
                 const bs = ['[class*=numberBadge]', '[class*=unreadMention]', '[aria-label*=メンション]',
                             '[aria-label*=mention]', '[aria-label*=Mention]'];
                 for (const s of bs) {
@@ -330,9 +336,15 @@ public static class PageScripts
                       seen.add(el);
                       const t = ((el.innerText || el.textContent) || '').trim();
                       const d = t.match(/\d+/);
-                      badge += d ? parseInt(d[0], 10) : 1;
+                      badgeEls.push({ el: el, value: d ? parseInt(d[0], 10) : 1 });
                     });
                   } catch (_) { }
+                }
+                // 親要素(aria-label)と中のバッジ(numberBadge)の両方に当たると二重に数えるため、
+                // 他の候補を内包する要素は外して内側だけを合計する
+                for (const c of badgeEls) {
+                  if (badgeEls.some(function (o) { return o !== c && c.el.contains(o.el); })) continue;
+                  badge += c.value;
                 }
                 let unread = 0;
                 {{unread}}

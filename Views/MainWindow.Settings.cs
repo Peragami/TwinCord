@@ -16,6 +16,9 @@ public partial class MainWindow : Window
             _settingsWindow.Activate();
             return;
         }
+        // 編集開始時点の値を残し、保存時は変わった項目だけ反映する
+        // (画面表示中にホットキーや配置保存で変わった値を上書きしないため)
+        var baseline = _settings.Clone();
         var draft = _settings.Clone();
         var w = new SettingsWindow(draft) { Owner = IsVisible ? this : null };
         w.Diagnose = RunDiagnosticsAsync;
@@ -28,7 +31,7 @@ public partial class MainWindow : Window
         {
             if (w.ShowDialog() == true)
             {
-                _settings = draft;
+                _settings.ApplyChangedFrom(baseline, draft);
                 _settings.Save();
                 // 名前はインポートでも変わるため、旧names.txtとレール表示も合わせる
                 SaveNames();

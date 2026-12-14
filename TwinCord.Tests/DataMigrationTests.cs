@@ -55,7 +55,8 @@ public class DataMigrationTests
         Assert.True(File.Exists(Path.Combine(data, AppConstants.SettingsFileName)));
         Assert.True(File.Exists(Path.Combine(data, "avatars", "acc1.png")));
         Assert.False(Directory.Exists(legacy)); // 空になった旧フォルダは片付ける
-        Assert.Contains("移動 2件", result);
+        Assert.Contains("移動 2件", result.Text);
+        Assert.Equal(0, result.Failed);
     }
 
     [Fact]
@@ -75,7 +76,41 @@ public class DataMigrationTests
         Assert.Equal("new", File.ReadAllText(Path.Combine(data, AppConstants.SettingsFileName)));
         Assert.Equal("log", File.ReadAllText(Path.Combine(data, "diagnostics.log")));
         Assert.True(Directory.Exists(legacy)); // 残したものがあるので旧フォルダは残る
-        Assert.Contains("移動 1件", result);
+        Assert.Contains("移動 1件", result.Text);
+    }
+
+    [Fact]
+    public void Migrate_PartialFailureIsReportedAndOfferedAgain()
+    {
+        using var temp = new TempFolder();
+        var data = Path.Combine(temp.Path, "data");
+        var legacy = Path.Combine(temp.Path, "legacy");
+        Directory.CreateDirectory(data);
+        Directory.CreateDirectory(legacy);
+        File.WriteAllText(Path.Combine(legacy, AppConstants.SettingsFileName), "{}");
+        File.WriteAllText(Path.Combine(legacy, "diagnostics.log"), "log");
+
+        // 設定ファイルがロックされている間は移せず、失敗として数える
+        using (new FileStream(Path.Combine(legacy, AppConstants.SettingsFileName),
+                   FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            var result = DataMigration.Migrate(data, legacy);
+            Assert.Equal(1, result.Failed);
+            Assert.True(File.Exists(Path.Combine(data, "diagnostics.log")));
+            DataMigration.MarkIncomplete(data, result.Text);
+        }
+
+        // 移せた分で設定ができていても、残りがある間は再提案する
+        File.WriteAllText(Path.Combine(data, AppConstants.SettingsFileName), "{}");
+        Assert.True(DataMigration.ShouldOffer(data, legacy));
+
+        // ロックが解ければ残りも移せて、完了として記録できる
+        File.Delete(Path.Combine(data, AppConstants.SettingsFileName));
+        var retried = DataMigration.Migrate(data, legacy);
+        Assert.Equal(0, retried.Failed);
+        DataMigration.MarkDone(data, retried.Text);
+        Assert.False(File.Exists(Path.Combine(data, ".migration-incomplete")));
+        Assert.False(DataMigration.ShouldOffer(data, legacy));
     }
 
     [Fact]

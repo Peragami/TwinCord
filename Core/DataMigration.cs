@@ -12,6 +12,10 @@ namespace TwinCord;
 public static class DataMigration
 {
     private const string MarkerName = ".migrated";
+    private const string IncompleteMarkerName = ".migration-incomplete";
+
+    /// <summary>引き継ぎの結果。失敗が1件でもあれば完了扱いにせず、次回起動で再提案する。</summary>
+    internal readonly record struct MigrationResult(int Moved, int Copied, int Failed, string Text);
 
     /// <summary>旧バージョンのデータフォルダ。</summary>
     public static string LegacyFolder() => Path.Combine(
@@ -24,8 +28,12 @@ public static class DataMigration
     internal static bool ShouldOffer(string dataFolder, string legacyFolder)
     {
         if (File.Exists(Path.Combine(dataFolder, MarkerName))) return false;
-        if (File.Exists(Path.Combine(dataFolder, AppConstants.SettingsFileName))) return false;
         if (SameFolder(dataFolder, legacyFolder)) return false;
+        // 前回の引き継ぎが部分失敗していた場合は、今の場所に設定があっても再提案する
+        // (移せた分は対象外として残りだけを移すため、二重にはならない)
+        if (File.Exists(Path.Combine(dataFolder, IncompleteMarkerName)))
+            return HasEntries(legacyFolder);
+        if (File.Exists(Path.Combine(dataFolder, AppConstants.SettingsFileName))) return false;
         return File.Exists(Path.Combine(legacyFolder, AppConstants.SettingsFileName));
     }
 
@@ -33,7 +41,7 @@ public static class DataMigration
     /// 旧データの中身を今のデータフォルダへ移す(同一ドライブなら移動、無理ならコピー)。
     /// 今のデータフォルダに同名があるものは触らない。
     /// </summary>
-    internal static string Migrate(string dataFolder, string legacyFolder)
+    internal static MigrationResult Migrate(string dataFolder, string legacyFolder)
     {
         var moved = 0;
         var copied = 0;
@@ -57,7 +65,7 @@ public static class DataMigration
         if (failed > 0) text += $", 失敗 {failed}件";
         if (emptied) text += " (旧フォルダは空になったため削除)";
         else if (copied > 0) text += " (旧フォルダは残しています。確認後に削除してください)";
-        return text;
+        return new MigrationResult(moved, copied, failed, text);
     }
 
     /// <summary>引き継ぎの結果を記録する(次回から確認しない)。</summary>
@@ -68,13 +76,34 @@ public static class DataMigration
             File.WriteAllText(
                 Path.Combine(dataFolder, MarkerName),
                 $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {result}{Environment.NewLine}");
+            var incomplete = Path.Combine(dataFolder, IncompleteMarkerName);
+            if (File.Exists(incomplete)) File.Delete(incomplete);
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// 引き継ぎが部分失敗したことを記録する。次回起動で残りの再提案をするために使う
+    /// (完了マーカーは書かない)。
+    /// </summary>
+    public static void MarkIncomplete(string dataFolder, string result)
+    {
+        try
+        {
+            File.WriteAllText(
+                Path.Combine(dataFolder, IncompleteMarkerName),
+                $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {result}{Environment.NewLine}");
         }
         catch { }
     }
 
     private static bool HasEntries(string folder)
     {
-        try { return Directory.EnumerateFileSystemEntries(folder).Any(); }
+        try
+        {
+            return Directory.Exists(folder)
+                && Directory.EnumerateFileSystemEntries(folder).Any();
+        }
         catch { return true; }
     }
 
@@ -91,13 +120,29 @@ public static class DataMigration
 
     private static bool TryCopy(string source, string target)
     {
+        // 直接コピーすると、途中で失敗したときに中途半端な対象が残り、
+        // 再試行時に「既にあるもの」として飛ばされてしまう。一時名へコピーしてから置換する。
+        var tmp = target + ".twincord-migration-tmp";
         try
         {
-            if (Directory.Exists(source)) CopyFolder(source, target);
-            else File.Copy(source, target, false);
+            DeleteTmp(tmp);
+            if (Directory.Exists(source)) CopyFolder(source, tmp);
+            else File.Copy(source, tmp, false);
+            if (Directory.Exists(tmp)) Directory.Move(tmp, target);
+            else File.Move(tmp, target);
             return true;
         }
-        catch { return false; }
+        catch
+        {
+            try { DeleteTmp(tmp); } catch { }
+            return false;
+        }
+    }
+
+    private static void DeleteTmp(string tmp)
+    {
+        if (Directory.Exists(tmp)) Directory.Delete(tmp, true);
+        else if (File.Exists(tmp)) File.Delete(tmp);
     }
 
     private static void CopyFolder(string source, string target)

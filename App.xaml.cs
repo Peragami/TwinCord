@@ -111,11 +111,29 @@ public partial class App : System.Windows.Application
                 "元: " + legacy + "\n先: " + data + "\n\n" +
                 "「いいえ」を選ぶと引き継がずに新しく始めます(後から手動でコピーすることもできます)。",
                 "TwinCord データの引き継ぎ", MessageBoxButton.YesNo, MessageBoxImage.Question);
-            var result = res == MessageBoxResult.Yes
-                ? DataMigration.Migrate(data, legacy)
-                : "引き継がずに開始";
-            DataMigration.MarkDone(data, result);
-            Log.Write("データ引き継ぎ: " + result);
+            if (res == MessageBoxResult.Yes)
+            {
+                var result = DataMigration.Migrate(data, legacy);
+                Log.Write("データ引き継ぎ: " + result.Text);
+                if (result.Failed > 0)
+                {
+                    // 部分失敗を完了扱いにすると、移せなかった分が二度と提案されなくなる
+                    DataMigration.MarkIncomplete(data, result.Text);
+                    System.Windows.MessageBox.Show(
+                        "一部のデータを引き継げませんでした(" + result.Text + ")。\n" +
+                        "次回起動時にもう一度確認します。旧データはそのまま残しています。",
+                        "TwinCord データの引き継ぎ", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+                else
+                {
+                    DataMigration.MarkDone(data, result.Text);
+                }
+            }
+            else
+            {
+                DataMigration.MarkDone(data, "引き継がずに開始");
+                Log.Write("データ引き継ぎ: 引き継がずに開始");
+            }
         }
         catch (Exception ex)
         {
